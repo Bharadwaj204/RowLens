@@ -1,0 +1,110 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>RowLens · CSV inspector</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5ef;color:#162e28;font:15px system-ui}main,header{width:min(1180px,94%);margin:auto}header,.line,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{padding:24px 0}b.logo{font-size:24px;letter-spacing:-1px}.logo i{background:#153e34;color:#c0ff78;padding:3px 9px;border-radius:10px;margin-right:8px}.push{margin-left:auto}button,label.btn,select,input,textarea{font:inherit;color:inherit;background:white;border:1px solid #d6ded5;border-radius:10px;padding:10px 15px}button,label.btn,select{cursor:pointer;font-weight:550}button:hover,label.btn:hover{border-color:#639361}button:disabled{opacity:.45;cursor:default}.dark,.on{background:#143e33;color:white}.lime{background:#bdff79;border:none;color:#153529}h1{font-size:clamp(30px,4vw,52px);letter-spacing:-.05em;margin:8px 0}h2{font-size:19px;margin:0}small,.small{font-size:13px;color:#597167}section,article{background:white;border-radius:20px;border:1px solid #dce2d8;padding:22px;margin-bottom:18px}.hero{background:#103e34;color:white;display:grid;grid-template-columns:1fr 40%;align-items:center;padding:32px;gap:16px}.hero p{color:#c7dbd1}.tag{font:12px monospace;letter-spacing:1.4px;color:#beff83}#map{display:grid;gap:3px}#map i{border-radius:3px;height:12px;background:#428172}#map i.warn{background:#ffb575}#map i.good{background:#baff83}.legend{font-size:12px;margin-top:12px;color:#c9e3d9}#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}#cards button{text-align:left;padding:18px;border-radius:15px}strong{display:block;font-size:30px;letter-spacing:-1px}nav{margin:18px 0}#scroll{overflow:auto;max-height:470px}table{border-collapse:separate;border-spacing:0;width:100%;text-align:left;font-size:14px;white-space:pre}td,th{padding:13px;border-bottom:1px solid #e7ece5;max-width:380px;overflow:hidden;text-overflow:ellipsis}th{position:sticky;top:0;background:#edf2eb;z-index:1}td[data-c]{cursor:pointer}td[data-c]:hover{outline:2px solid #4a9575;outline-offset:-2px}.issue{background:#fff0dd;color:#943e0e}.edited{box-shadow:inset 0 -3px #63b587}dialog{border:0;border-radius:18px;width:min(500px,94%);color:inherit;padding:26px}dialog::backdrop{background:#0c291f88}textarea{width:100%;margin:14px 0}footer{padding:0 0 40px;line-height:1.7}#error{color:#a12918}#search{max-width:100%}#profile{display:flex;gap:10px;overflow:auto;padding:12px 0}#profile button{min-width:150px;text-align:left;font-size:13px}progress{display:block;width:100%;accent-color:#367c5a;margin:7px 0}body.drag{outline:6px dashed #438c65;outline-offset:-8px}
+@media(max-width:760px){.hero{grid-template-columns:1fr;padding:20px}#cards{grid-template-columns:1fr 1fr}section{padding:14px}header small{display:none}.push{margin-left:0}header{gap:6px}button,label.btn{padding:9px}#map i{height:6px}}
+</style>
+<header><b class=logo><i>⠿</i>RowLens</b><small>● &nbsp;Processed on this device</small><button class=push id=demo>Sample</button><button id=paste>Paste data</button><label class="btn dark" tabindex=0 for=file>＋ Open CSV</label><input hidden type=file id=file accept=".csv,.tsv,.txt"></header>
+<main><div id=error role=alert></div>
+<section class=hero><div><span class=tag>CSV INSPECTOR &nbsp; / &nbsp; LOCAL ONLY</span><h1 id=head></h1><p id=summary></p><div class=line><button class=lime id=review>Review flagged rows ↓</button><button class=dark id=exportBtn>Export CSV ↗</button></div></div><div><div id=map></div><div class=legend>ROW MAP &nbsp; · &nbsp; <span style="color:#ffb575">■ Flagged</span> &nbsp; <span style="color:#baff83">■ Edited</span> &nbsp; ■ Clear &nbsp; · &nbsp; First 180 rows</div></div></section>
+<div class=line><h2 id=name></h2><small id=count></small><button class=push id=undo>↶ Undo</button><button id=redo>↷ Redo</button></div>
+<div id=cards></div>
+<section><div class=line><h2>Data explorer</h2><small>Click a cell to edit</small><button id=trim class=push>Trim spaces</button><button id=dedupe>Remove duplicates</button></div>
+<details><summary style="cursor:pointer;margin-top:16px">Column profiles &amp; value counts</summary><div id=profile></div></details>
+<nav><select id=filter aria-label="Row filter"></select><input id=search placeholder="Search all columns…" aria-label="Search"><small id=shown class=push></small><button id=prev aria-label="Previous page">←</button><button id=next aria-label="Next page">→</button></nav>
+<div id=scroll><table><thead id=thead></thead><tbody id=rows></tbody></table></div></section>
+<footer class=small>Drop a UTF-8 CSV or TSV anywhere, or paste cells from a spreadsheet. Up to 5 MB, 50,000 records and 100 columns. The first row supplies column names. Opening another dataset replaces this session. Export before leaving.<br>Amber cells indicate review suggestions. Exact duplicates match every field. ID warnings highlight digit strings with leading zeros or 16+ digits. Import these columns as text in Excel.</footer></main>
+<dialog id=modal><h2 id=title></h2><p id=note style="white-space:pre-wrap;overflow-wrap:anywhere"></p><textarea rows=6 id=input aria-label="Data or cell value"></textarea><div class=line><button id=cancel>Cancel</button><button class="dark push" id=ok>Save</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+function parse(s){
+ s=s.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
+ let line=s.split('\n')[0].replace(/"[^"]*"/g,''),sep=[',','\t',';'].sort((a,b)=>line.split(b).length-line.split(a).length)[0]
+ let out=[],r=[],v='',q=false,end=false
+ for(let i=0;i<=s.length;i++){
+ let c=s[i]
+ if(q){if(c===undefined)throw Error('Unclosed quote');if(c==='"'){if(s[i+1]==='"'){v+='"';i++}else{q=false;end=true}}else v+=c;continue}
+ if(c===sep||c==='\n'||c===undefined){
+ if(!r.length&&!v&&!end&&c!==sep)continue
+ r.push(v);v='';end=false
+ if(r.length>100)throw Error('Too many columns')
+ if(c!==sep){if(out.length&&r.length!==out[0].length)throw Error('Column count differs at record '+(out.length+1));out.push(r);r=[];if(out.length>50001)throw Error('Too many rows')}
+ }else if(end)throw Error('Unexpected text after quote')
+ else if(c==='"'&&!v)q=true
+ else v+=c
+ }
+ if(out.length<2)throw Error('Include a header and at least one data row.')
+ return out
+}
+let data=[],headers,original,historyBack=[],future=[],flags,visible,page=0,filename
+const kinds=['Empty cells','Extra copies','Outer spaces','ID risks'],filters=['All rows','Flagged rows',...kinds,'Edited rows']
+$('filter').innerHTML=filters.map((x,i)=>'<option value="'+i+'">'+x+'</option>').join('')
+function openData(s,n){
+ try{if(new Blob([s]).size>5000000)throw Error('File exceeds 5 MB')
+ const [h,...rs]=parse(s);headers=h;original=rs;data=rs.map((v,i)=>({v,i}));filename=n;historyBack=[];future=[];$('error').textContent='';$('search').value='';$('filter').value=0;refresh()}
+ catch(e){$('error').textContent=e.message;window.scrollTo(0,0)}
+}
+function refresh(){
+ let seen=new Set(),counts=[0,0,0,0],bad=0
+ flags=data.map(({v,i})=>{
+ let key=JSON.stringify(v),dup=seen.has(key);seen.add(key)
+ let cells=v.map((x,j)=>{let a=[];if(!x.trim())a.push(0);if(x.trim()!==x)a.push(2);if(/^(0\d+|\d{16,})$/.test(x.trim()))a.push(3);a.forEach(k=>counts[k]++);return a})
+ if(dup)counts[1]++
+ let problem=dup||cells.some(a=>a.length);if(problem)bad++
+ return {cells,dup,problem,changed:v.some((x,j)=>original[i][j]!==x)}
+ })
+ $('head').textContent=bad?bad+' of '+data.length+' rows flagged':'All '+data.length+' rows clear'
+ $('summary').textContent=bad?'Review the highlighted cells before sharing your data.':'No issues found by the four checks below.'
+ $('name').textContent=filename;$('count').textContent=data.length+' rows × '+headers.length+' columns'
+ $('map').style.gridTemplateColumns='repeat('+Math.min(18,data.length)+',1fr)'
+ $('map').innerHTML=flags.slice(0,180).map((f,i)=>'<i title="Row '+(data[i].i+1)+'" class="'+(f.problem?'warn':f.changed?'good':'')+'"></i>').join('')
+ $('cards').innerHTML=kinds.map((x,i)=>'<button data-k="'+(i+2)+'">'+x+' ↗<strong>'+counts[i]+'</strong></button>').join('')
+ $('trim').disabled=!counts[2];$('dedupe').disabled=!counts[1];$('undo').disabled=!historyBack.length;$('redo').disabled=!future.length;$('review').disabled=!bad
+ $('thead').innerHTML='<tr><th>Row</th>'+headers.map(h=>'<th>'+esc(h||'(unnamed)')+'</th>').join('')+'</tr>'
+ $('profile').innerHTML=headers.map((h,j)=>{let a=data.map(r=>r.v[j]).filter(x=>x.trim());return '<button data-j="'+j+'">'+esc(h)+'<progress value="'+a.length+'" max="'+data.length+'"></progress>'+new Set(a).size+' distinct · '+(data.length-a.length)+' blank</button>'}).join('')
+ findRows()
+}
+function findRows(){
+ let k=+$('filter').value,s=$('search').value.toLowerCase()
+ visible=data.map((_,i)=>i).filter(i=>{let f=flags[i];return (!k||(k===1?f.problem:k===3?f.dup:k===6?f.changed:f.cells.some(a=>a.includes(k-2))))&&(!s||data[i].v.some(x=>x.toLowerCase().includes(s)))})
+ for(let b of $('cards').children)b.classList.toggle('on',+b.dataset.k===k)
+ page=0;draw()
+}
+function draw(){
+ let start=page*50;$('shown').textContent=(visible.length?start+1:0)+'–'+Math.min(start+50,visible.length)+' of '+visible.length
+ $('prev').disabled=!page;$('next').disabled=start+50>=visible.length
+ $('rows').innerHTML=visible.slice(start,start+50).map(i=>{
+ let {v,i:id}=data[i],f=flags[i]
+ return '<tr><td class="'+(f.dup?'issue':'')+'">'+(id+1)+(f.dup?' · Copy':'')+'</td>'+v.map((x,j)=>'<td tabindex="0" data-c="'+j+'" data-i="'+i+'" title="'+f.cells[j].map(k=>kinds[k]).join(', ')+'" class="'+(f.cells[j].length?'issue ':'')+(x!==original[id][j]?'edited':'')+'">'+esc(x.trim()?x:'—')+'</td>').join('')+'</tr>'}).join('')||'<tr><td colspan="101">No matching rows</td></tr>'
+ $('scroll').scrollTop=0
+}
+function change(d){historyBack.push(data);if(historyBack.length>25)historyBack.shift();future=[];data=d;refresh()}
+$('undo').onclick=()=>{future.push(data);data=historyBack.pop();refresh()}
+$('redo').onclick=()=>{historyBack.push(data);data=future.pop();refresh()}
+function ask(title,note,label,fn,value){
+ $('title').textContent=title;$('note').textContent=note;$('input').hidden=value===undefined;$('input').value=value??'';$('ok').textContent=label;$('ok').onclick=()=>{$('modal').close();fn($('input').value)};$('modal').showModal()
+}
+$('cancel').onclick=()=>$('modal').close()
+$('rows').onclick=e=>{let {i,c}=e.target.dataset;if(c===undefined)return
+ ask(headers[c]+' · Row '+(data[i].i+1),flags[i].cells[c].map(k=>kinds[k]).join(' · ')+'\nOriginal value — '+original[data[i].i][c],'Save edit',x=>{let d=data.slice(),v=d[i].v.slice();v[c]=x;d[i]={...d[i],v};change(d)},data[i].v[c])}
+$('rows').onkeydown=e=>{if(e.key==='Enter')e.target.click()}
+$('profile').onclick=e=>{let j=e.target.closest('button')?.dataset.j;if(j===undefined)return;let m=new Map;for(let r of data){let x=r.v[j];m.set(x,(m.get(x)||0)+1)}ask(headers[j]+' · Top 10 values',[...m].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([x,n])=>n+' ×  '+JSON.stringify(x)).join('\n'),'Done',()=>{})}
+$('trim').onclick=()=>ask('Trim outer spaces?','Applies to every data row, including hidden rows. Internal spaces stay unchanged.','Trim all',()=>change(data.map(({v,i})=>({i,v:v.map(x=>x.trim())}))))
+$('dedupe').onclick=()=>ask('Remove '+flags.filter(f=>f.dup).length+' extra copies?','Keeps the first occurrence across the entire file. You can undo this.','Remove copies',()=>change(data.filter((_,i)=>!flags[i].dup)))
+$('filter').onchange=$('search').oninput=findRows
+$('prev').onclick=()=>{page--;draw()};$('next').onclick=()=>{page++;draw()}
+function focusRows(k){$('filter').value=k;$('search').value='';findRows();$('filter').scrollIntoView({block:'center'})}
+$('review').onclick=()=>focusRows(1)
+$('cards').onclick=e=>{let b=e.target.closest('button');if(b)focusRows(b.dataset.k)}
+$('paste').onclick=()=>ask('Paste a table','Include column names in the first row. This replaces the current session.','Inspect',s=>openData(s,'Pasted table'),'')
+async function read(f){if(!f)return;try{if(f.size>5000000)throw Error('File exceeds 5 MB');openData(new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer()),f.name)}catch(e){$('error').textContent=e.message}}
+$('file').onchange=e=>{read(e.target.files[0]);e.target.value=''}
+document.querySelector('label').onkeydown=e=>{if(e.key==='Enter')$('file').click()}
+window.ondragover=e=>{e.preventDefault();document.body.className='drag'}
+window.ondragleave=()=>document.body.className=''
+window.ondrop=e=>{e.preventDefault();document.body.className='';read(e.dataTransfer.files[0])}
+function csv(rs,guard){return rs.map(r=>r.map(x=>'"'+(guard&&/^(?:\s*[=+@-]|[\t\r\n])/.test(x)&&!/^-[0-9]+(\.\d+)?$/.test(x)?"'":"")+x.replaceAll('"','""')+'"').join(',')).join('\r\n')}
+$('exportBtn').onclick=()=>{let rs=[headers,...data.map(r=>r.v)]
+ ask('Export all '+data.length+' rows','Includes hidden rows. Formula-like text gets a leading apostrophe to reduce spreadsheet formula risks. Import ID fields as text to preserve digits.','Download CSV',()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',csv(rs,true)],{type:'text/csv;charset=utf-8'}));a.download=filename.replace(/\.[^.]+$/,'')+'-reviewed.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)})}
+$('demo').onclick=()=>{let rs=Array.from({length:180},(_,i)=>[i%17===0?'00'+(i+10):String(2000+i),['Bengaluru','Pune','Chennai','Hyderabad','Kochi'][i%5]+(i%13===1?'  ':''),['Notebook','Pen set','Sketchbook','Planner'][i%4],i%11===2?'':String(1+i%9),String(99+i*17%800),i%7?'Delivered':'In transit']);for(let i=4;i<180;i+=23)rs[i]=rs[i-1];openData(csv([['Order ID','City','Product','Units','Total (INR)','Status'],...rs]),'Sample · orders.csv')}
+$('demo').click()
+</script></html>
